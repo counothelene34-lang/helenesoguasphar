@@ -2844,6 +2844,52 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    // --- Pont entrant OPCO (Soguaspro) : créer/mettre à jour une campagne de précommande
+    // LIÉE à une opération OPCO, puis l'ouvrir sur confirmation admin. Guardé par une clé dédiée
+    // (OPCO_BRIDGE_KEY). Id de campagne DÉTERMINISTE « opco-<opérationId> » = anti-doublon par
+    // construction. Créée en BROUILLON (draft:true) : invisible des pharmacies tant qu'un admin
+    // ne l'ouvre pas. (OPCO circuits B/D, 28/11/2026)
+    if (url.pathname === "/api/opco/campaign" && request.method === "POST") {
+      const key = process.env.OPCO_BRIDGE_KEY || "";
+      if (!key || request.headers["x-opco-key"] !== key) { sendJson(response, 401, { error: "non autorisé" }); return; }
+      const b = JSON.parse((await readBody(request)) || "{}");
+      const ref = String(b.opcoRef || "").trim();
+      if (!ref) { sendJson(response, 400, { error: "opcoRef requis" }); return; }
+      const cid = "opco-" + ref;
+      const orders = readOrders();
+      const idx = orders.findIndex((o) => o.id === cid || o.opcoRef === ref);
+      const base = idx >= 0 ? orders[idx] : { id: cid, opcoRef: ref, closed: false, draft: true, attachments: [], imageData: "", imageData2: "" };
+      const camp = {
+        ...base,
+        id: cid, opcoRef: ref, type: "Précommande",
+        title: String(b.title || base.title || "Précommande").trim(),
+        description: String(b.description || base.description || ""),
+        pharmacyMessage: String(b.description || base.pharmacyMessage || ""),
+        periods: Array.isArray(b.periods) ? b.periods : (base.periods || []),
+        template: b.template || base.template || normalizeTemplate(null),
+        draft: idx >= 0 ? base.draft : true,
+        closed: idx >= 0 ? base.closed : false,
+      };
+      if (idx >= 0) orders[idx] = camp; else orders.push(camp);
+      writeOrders(orders);
+      sendJson(response, 200, { ok: true, id: cid, draft: camp.draft, slug: cid });
+      return;
+    }
+    if (url.pathname === "/api/opco/campaign/open" && request.method === "POST") {
+      const key = process.env.OPCO_BRIDGE_KEY || "";
+      if (!key || request.headers["x-opco-key"] !== key) { sendJson(response, 401, { error: "non autorisé" }); return; }
+      const b = JSON.parse((await readBody(request)) || "{}");
+      const ref = String(b.opcoRef || "").trim();
+      const cid = "opco-" + ref;
+      const orders = readOrders();
+      const idx = orders.findIndex((o) => o.id === cid || o.opcoRef === ref);
+      if (idx < 0) { sendJson(response, 404, { error: "campagne liée introuvable" }); return; }
+      orders[idx].draft = false;
+      writeOrders(orders);
+      sendJson(response, 200, { ok: true, id: orders[idx].id });
+      return;
+    }
+
     // Sert la seule image d'une opération (sans renvoyer tout le JSON en base64),
     // utilisée notamment par Soguaspilot pour afficher les vignettes des tâches en attente,
     // et par Préco lui-même depuis le 15/10/2026 (voir GET /api/orders ci-dessus).

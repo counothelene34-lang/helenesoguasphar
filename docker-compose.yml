@@ -9,6 +9,7 @@ services:
       NODE_ENV: production
       PORT: 3000
       ADMIN_CODE: ${ADMIN_CODE:-SOGUASPHAR2026}
+      OPCO_BRIDGE_KEY: ${OPCO_BRIDGE_KEY}
       MAILER_URL: ${MAILER_URL:-http://sogua-mailer:8080}
       MAILER_API_KEY: ${MAILER_API_KEY}
       CONNECTORS_URL: ${CONNECTORS_URL:-http://sogua-connectors:8090}
