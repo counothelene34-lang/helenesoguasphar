@@ -547,6 +547,10 @@ const ADMIN_SECTIONS = {
     title: "Précommandes en cours",
     intro: "Retrouvez les précommandes actives, leur suivi et leurs exports."
   },
+  "campaign-upcoming": {
+    title: "Précommandes à venir",
+    intro: "Campagnes programmées dont la période de saisie n’est pas encore ouverte."
+  },
   "campaign-archived": {
     title: "Précommandes archivées",
     intro: "Campagnes clôturées, avec possibilité de les relancer."
@@ -5494,7 +5498,8 @@ function renderCampaignPickers() {
   const activeState = adminStateForSection(activeAdminSection);
   const campaignStateFilter = {
     draft: (campaign) => Boolean(campaign.draft),
-    current: (campaign) => !campaign.draft && !campaignIsEffectivelyClosed(campaign),
+    current: (campaign) => campaignIsOpenForPharmacy(campaign),
+    upcoming: (campaign) => campaignIsVisibleForPharmacy(campaign) && !campaignIsOpenForPharmacy(campaign),
     archived: (campaign) => !campaign.draft && campaignIsEffectivelyClosed(campaign)
   };
   const pollStateFilter = {
@@ -5555,7 +5560,7 @@ function renderCampaignPickers() {
   const adminCampaignsRecentFirst = [...adminCampaigns].reverse();
   adminCampaignCards.innerHTML = adminCampaignsRecentFirst.length
     ? adminCampaignsRecentFirst.map((campaign) => campaignCard(campaign, "admin")).join("")
-    : `<p class="empty-campaigns">Aucune campagne ${adminShowingClosedCampaigns ? "clôturée" : "active"}.</p>`;
+    : `<p class="empty-campaigns">Aucune campagne ${activeState === "upcoming" ? "à venir" : activeState === "draft" ? "en brouillon" : activeState === "archived" ? "archivée" : "en cours"}.</p>`;
 
   const adminPollsRecentFirst = [...adminPolls].reverse();
   adminPollCards.innerHTML = adminPollsRecentFirst.length
