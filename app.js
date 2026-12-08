@@ -3125,6 +3125,19 @@ function campaignIsOpenForPharmacy(campaign) {
   return Boolean(currentPeriod(campaign));
 }
 
+// Accueil : campagnes ouvertes, ou annoncées au maximum 14 jours avant leur ouverture.
+// L'onglet « À venir » conserve toutes les campagnes futures publiées.
+function campaignIsVisibleOnHome(campaign) {
+  if (!campaignIsVisibleForPharmacy(campaign)) return false;
+  if (campaignIsOpenForPharmacy(campaign)) return true;
+  const next = futurePeriods(campaign)[0];
+  if (!next?.startDate) return false;
+  const start = new Date(`${next.startDate}T00:00:00Z`);
+  if (Number.isNaN(start.getTime())) return false;
+  start.setUTCDate(start.getUTCDate() - 14);
+  return todayIso() >= start.toISOString().slice(0, 10);
+}
+
 function campaignIsVisibleForPharmacy(campaign) {
   if (!campaign || campaign.closed || campaign.draft) return false;
   if (!Array.isArray(campaign.periods) || !campaign.periods.length) return true;
@@ -5495,7 +5508,7 @@ function renderCampaignPickers() {
     archived: (infoForm) => !infoForm.draft && infoForm.closed
   };
 
-  const openCampaigns = campaigns.filter((campaign) => campaignIsVisibleForPharmacy(campaign) && !campaign.draft);
+  const openCampaigns = campaigns.filter((campaign) => campaignIsVisibleOnHome(campaign));
   const adminCampaigns = campaigns.filter((campaign) => (campaignStateFilter[activeState] || campaignStateFilter.current)(campaign));
   const openPolls = polls.filter((poll) => !poll.draft && !poll.closed && poll.category !== "satisfaction");
   const adminPolls = polls.filter((poll) => (pollStateFilter[activeState] || pollStateFilter.current)(poll));
