@@ -2849,19 +2849,21 @@ const server = http.createServer(async (request, response) => {
     // (OPCO_BRIDGE_KEY). Id de campagne DÉTERMINISTE « opco-<opérationId> » = anti-doublon par
     // construction. Créée en BROUILLON (draft:true) : invisible des pharmacies tant qu'un admin
     // ne l'ouvre pas. (OPCO circuits B/D, 28/11/2026)
-    if (url.pathname === "/api/opco/campaign" && request.method === "POST") {
+    if ((url.pathname === "/api/opco/campaign" || url.pathname === "/api/labo/campaign") && request.method === "POST") {
       const key = process.env.OPCO_BRIDGE_KEY || "";
       if (!key || request.headers["x-opco-key"] !== key) { sendJson(response, 401, { error: "non autorisé" }); return; }
       const b = JSON.parse((await readBody(request)) || "{}");
-      const ref = String(b.opcoRef || "").trim();
-      if (!ref) { sendJson(response, 400, { error: "opcoRef requis" }); return; }
-      const cid = "opco-" + ref;
+      const fromLabo = url.pathname === "/api/labo/campaign";
+      const ref = String((fromLabo ? b.laboRef : b.opcoRef) || "").trim();
+      if (!ref) { sendJson(response, 400, { error: "Reference de campagne requise" }); return; }
+      const cid = (fromLabo ? "labo-" : "opco-") + ref;
       const orders = readOrders();
-      const idx = orders.findIndex((o) => o.id === cid || o.opcoRef === ref);
-      const base = idx >= 0 ? orders[idx] : { id: cid, opcoRef: ref, closed: false, draft: true, attachments: [], imageData: "", imageData2: "" };
+      const idx = orders.findIndex((o) => o.id === cid || (fromLabo ? o.laboRef : o.opcoRef) === ref);
+      if (fromLabo && idx >= 0) { sendJson(response,200,{ok:true,id:cid,draft:orders[idx].draft,existing:true}); return; }
+      const base = idx >= 0 ? orders[idx] : { id: cid, [fromLabo ? "laboRef" : "opcoRef"]: ref, closed: false, draft: true, attachments: [], imageData: "", imageData2: "" };
       const camp = {
         ...base,
-        id: cid, opcoRef: ref, type: "Précommande",
+        id: cid, [fromLabo ? "laboRef" : "opcoRef"]: ref, type: "Précommande",
         title: String(b.title || base.title || "Précommande").trim(),
         description: String(b.description || base.description || ""),
         pharmacyMessage: String(b.description || base.pharmacyMessage || ""),
@@ -2870,6 +2872,16 @@ const server = http.createServer(async (request, response) => {
         draft: idx >= 0 ? base.draft : true,
         closed: idx >= 0 ? base.closed : false,
       };
+      if (fromLabo) {
+        camp.labName = String(b.labName || "");
+        camp.labLogin = String(b.labLogin || "");
+        camp.source = "laboratoire";
+        if (typeof b.imageData === "string" && /^data:image\/(png|jpeg|webp);base64,/.test(b.imageData) && b.imageData.length <= 2800000) camp.imageData=b.imageData;
+        const incoming=Array.isArray(b.attachments)?b.attachments:[];
+        if (incoming.some(a => !a || !ALLOWED_ATTACHMENT_MIME[(String(a.content || "").match(/^data:([^;]+);base64,/) || [])[1]])) { sendJson(response,400,{error:"Piece jointe laboratoire non prise en charge."}); return; }
+        camp.attachments=persistAttachments(cid,ORDER_ATTACHMENTS_DIR,incoming,base);
+        if (camp.attachments.length!==incoming.length) { sendJson(response,500,{error:"Une piece jointe n'a pas ete enregistree."}); return; }
+      }
       if (idx >= 0) orders[idx] = camp; else orders.push(camp);
       writeOrders(orders);
       sendJson(response, 200, { ok: true, id: cid, draft: camp.draft, slug: cid });
