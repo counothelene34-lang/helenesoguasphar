@@ -788,6 +788,11 @@ function registerSuccess(key) {
 // utiliser pour les endpoints où le code est optionnel (accès dégradé).
 // Compatibilité des anciens appels : le code partagé et les paramètres URL
 // ne confèrent plus aucun droit. Seule la session administrateur fait autorité.
+const opcoWorkflow = require("./opco-workflow")({ dataDir: DATA_DIR, readOrders, writeOrders, readResponses, latestResponses,
+  requireAdmin: requireAdminCode, principal: getAuthenticatedPrincipal, readBody, sendJson,
+  mailConfigured: () => Boolean(MAILER_API_KEY), deliver: payload => { if (!MAILER_API_KEY || !payload.to) throw new Error("Destinataire ou service absent"); return sendMail(payload); }
+});
+
 const readAccess = require("./access-scope")({ getPrincipal: getAuthenticatedPrincipal, sendJson });
 function isAdminCodeValid(request) { return readAccess.isAdmin(request); }
 function requireAdminCode(request, response) { return readAccess.requireAdmin(request, response); }
@@ -2678,6 +2683,7 @@ const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host}`);
 
   try {
+    if (await opcoWorkflow(request, response, url)) return;
     if (url.pathname.startsWith("/bat-2027/") && request.method === "GET") {
       const requestedName = path.basename(url.pathname.slice("/bat-2027/".length));
       if (!readAccess.requirePdf(request, response, requestedName, readValidation().documents)) return;
@@ -2841,6 +2847,7 @@ const server = http.createServer(async (request, response) => {
       const base = idx >= 0 ? orders[idx] : { id: cid, [fromLabo ? "laboRef" : "opcoRef"]: ref, closed: false, draft: true, attachments: [], imageData: "", imageData2: "" };
       const camp = {
         ...base,
+        sourceCircuit: ["precommande", "centrale"].includes(b.sourceCircuit) ? b.sourceCircuit : (base.sourceCircuit || ""),
         id: cid, [fromLabo ? "laboRef" : "opcoRef"]: ref, type: "Précommande",
         title: String(b.title || base.title || "Précommande").trim(),
         description: String(b.description || base.description || ""),
@@ -2860,6 +2867,7 @@ const server = http.createServer(async (request, response) => {
         camp.attachments=persistAttachments(cid,ORDER_ATTACHMENTS_DIR,incoming,base);
         if (camp.attachments.length!==incoming.length) { sendJson(response,500,{error:"Une piece jointe n'a pas ete enregistree."}); return; }
       }
+      opcoWorkflow.incoming(base, camp);
       if (idx >= 0) orders[idx] = camp; else orders.push(camp);
       writeOrders(orders);
       sendJson(response, 200, { ok: true, id: cid, draft: camp.draft, slug: cid });
@@ -2875,6 +2883,8 @@ const server = http.createServer(async (request, response) => {
       const idx = orders.findIndex((o) => o.id === cid || o.opcoRef === ref);
       if (idx < 0) { sendJson(response, 404, { error: "campagne liée introuvable" }); return; }
       orders[idx].draft = false;
+      const pricingError = opcoWorkflow.openingError(orders);
+      if (pricingError) { sendJson(response, 409, { error: pricingError }); return; }
       writeOrders(orders);
       sendJson(response, 200, { ok: true, id: orders[idx].id });
       return;
@@ -3846,10 +3856,13 @@ const server = http.createServer(async (request, response) => {
         periods: [{ id: `${uniqueId}-p1`, startDate, endDate }],
         template: normalizeTemplate(source.template),
         attachments: newAttachments,
+        opcoRef: source.opcoRef, laboRef: source.laboRef, sourceCircuit: source.sourceCircuit,
         relaunchOf: sourceId
       };
       if (source.mixedDiscountRule) newCampaign.mixedDiscountRule = source.mixedDiscountRule;
       orders.push(newCampaign);
+      const pricingError = opcoWorkflow.openingError(orders);
+      if (pricingError) { sendJson(response, 409, { error: pricingError }); return; }
       writeOrders(orders);
       sendJson(response, 201, { campaign: newCampaign, created: true });
       return;
@@ -3902,9 +3915,13 @@ const server = http.createServer(async (request, response) => {
         // la campagne d'origine (préservé lors des enregistrements admin ; sert à
         // l'idempotence de /api/orders/relaunch). Repris de la version précédente
         // s'il n'est pas renvoyé par le client (il n'est pas édité à l'écran).
+        opcoRef: previous?.opcoRef, laboRef: previous?.laboRef, sourceCircuit: previous?.sourceCircuit,
+        labName: previous?.labName, labLogin: previous?.labLogin, source: previous?.source,
         relaunchOf: String(order.relaunchOf || (previous && previous.relaunchOf) || "").trim() || undefined
         };
       }) : [];
+      const pricingError = opcoWorkflow.openingError(orders);
+      if (pricingError) { sendJson(response, 409, { error: pricingError }); return; }
       writeOrders(orders);
       sendJson(response, 200, orders);
 

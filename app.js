@@ -4923,6 +4923,7 @@ function campaignCard(campaign, target) {
       <div class="campaign-foot">
         <span>${isCompleted ? completedDate : `${count} ligne${count > 1 ? "s" : ""}`}</span>
         <div class="campaign-actions">
+          ${isAdmin && (campaign.opcoRef || campaign.laboRef) ? `<button class="ghost-btn" type="button" data-opco-tools="${escapeHtml(campaign.id)}">Prix / transmission</button>` : ""}
           ${isAdmin && campaign.draft ? `<button class="primary-btn" type="button" data-publish-campaign="${escapeHtml(campaign.id)}">Publier</button>` : ""}
           ${isAdmin && !campaign.draft && !isEffectivelyClosed ? `<button class="ghost-btn" type="button" data-remind-campaign="${escapeHtml(campaign.id)}">Relancer les non-répondants</button>` : ""}
           ${isAdmin && !campaign.draft
