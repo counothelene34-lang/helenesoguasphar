@@ -2873,6 +2873,21 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, 200, { ok: true, id: cid, draft: camp.draft, slug: cid });
       return;
     }
+    if (url.pathname === "/api/opco/campaign/content" && request.method === "POST") {
+      const key = process.env.OPCO_BRIDGE_KEY || "";
+      if (!key || request.headers["x-opco-key"] !== key) { sendJson(response, 401, { error: "non autorisé" }); return; }
+      const b = JSON.parse((await readBody(request)) || "{}");
+      const ref = String(b.opcoRef || "").trim();
+      const orders = readOrders();
+      const idx = ref ? orders.findIndex(o => o.id === "opco-" + ref || o.opcoRef === ref) : -1;
+      if (idx < 0) { sendJson(response, 404, { error: "Campagne Préco liée introuvable." }); return; }
+      try {
+        orders[idx] = require("./opco-content").updateOpcoContent(orders[idx], b);
+      } catch (e) { sendJson(response, 409, { error: e.message }); return; }
+      writeOrders(orders);
+      sendJson(response, 200, { ok: true, id: orders[idx].id });
+      return;
+    }
     if (url.pathname === "/api/opco/campaign/open" && request.method === "POST") {
       const key = process.env.OPCO_BRIDGE_KEY || "";
       if (!key || request.headers["x-opco-key"] !== key) { sendJson(response, 401, { error: "non autorisé" }); return; }
