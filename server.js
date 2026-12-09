@@ -786,33 +786,11 @@ function registerSuccess(key) {
 // Vérifie le code admin (header x-admin-code ou paramètre ?code=), avec
 // blocage après plusieurs échecs. N'envoie pas la réponse d'erreur : à
 // utiliser pour les endpoints où le code est optionnel (accès dégradé).
-function isAdminCodeValid(request, providedCode) {
-  const provided = providedCode !== undefined ? providedCode : request.headers["x-admin-code"];
-  if (!provided) return false;
-  const key = `admin:${getClientIp(request)}`;
-  if (isLocked(key)) return false;
-  if (provided !== ADMIN_CODE) {
-    registerFailure(key);
-    return false;
-  }
-  registerSuccess(key);
-  return true;
-}
-
-// Variante stricte : envoie elle-même la réponse 401/429 et renvoie
-// false si l'accès doit être refusé. À utiliser pour les routes admin.
-function requireAdminCode(request, response, providedCode) {
-  const key = `admin:${getClientIp(request)}`;
-  if (isLocked(key)) {
-    sendJson(response, 429, { error: "Trop de tentatives avec un code incorrect. Réessayez dans quelques minutes." });
-    return false;
-  }
-  if (!isAdminCodeValid(request, providedCode)) {
-    sendJson(response, 401, { error: "Code administrateur incorrect" });
-    return false;
-  }
-  return true;
-}
+// Compatibilité des anciens appels : le code partagé et les paramètres URL
+// ne confèrent plus aucun droit. Seule la session administrateur fait autorité.
+const readAccess = require("./access-scope")({ getPrincipal: getAuthenticatedPrincipal, sendJson });
+function isAdminCodeValid(request) { return readAccess.isAdmin(request); }
+function requireAdminCode(request, response) { return readAccess.requireAdmin(request, response); }
 
 function defaultValidation() {
   return {
@@ -2702,6 +2680,7 @@ const server = http.createServer(async (request, response) => {
   try {
     if (url.pathname.startsWith("/bat-2027/") && request.method === "GET") {
       const requestedName = path.basename(url.pathname.slice("/bat-2027/".length));
+      if (!readAccess.requirePdf(request, response, requestedName, readValidation().documents)) return;
       const filePath = path.join(BAT_DOCUMENTS_DIR, requestedName);
       if (!filePath.startsWith(BAT_DOCUMENTS_DIR) || !/^pharmacy-[\w-]+\.pdf$/.test(requestedName)) {
         response.writeHead(403);
@@ -2722,6 +2701,7 @@ const server = http.createServer(async (request, response) => {
 
     if (url.pathname.startsWith("/attestations-2027/") && request.method === "GET") {
       const requestedName = path.basename(url.pathname.slice("/attestations-2027/".length));
+      if (!readAccess.requirePdf(request, response, requestedName, readAttestation().documents)) return;
       const filePath = path.join(ATTESTATION_PDF_DIR, requestedName);
       if (!filePath.startsWith(ATTESTATION_PDF_DIR) || !/^pharmacy-[\w-]+\.pdf$/.test(requestedName)) {
         response.writeHead(403);
@@ -2782,12 +2762,11 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/pharmacy-responses" && request.method === "GET") {
-      const pharmacyId = url.searchParams.get("pharmacyId");
-      const pharmacyName = normalizeLookup(url.searchParams.get("pharmacyName"));
+      const scope = readAccess.pharmacyScope(request, response, url.searchParams.get("pharmacyId"), url.searchParams.get("pharmacyName"));
+      if (!scope) return;
       const responses = latestResponses(readResponses()).filter((item) => {
         if (item.hiddenFromArchive) return false;
-        if (pharmacyId && item.pharmacyId === pharmacyId) return true;
-        return pharmacyName && normalizeLookup(item.pharmacyName) === pharmacyName;
+        return readAccess.owns(scope, item);
       });
       sendJson(response, 200, responses);
       return;
@@ -2799,9 +2778,9 @@ const server = http.createServer(async (request, response) => {
     if (url.pathname === "/api/pharmacy-responses/hide" && request.method === "POST") {
       const payload = JSON.parse(await readBody(request));
       const responseId = String(payload.id || "").trim();
-      const pharmacyId = String(payload.pharmacyId || "").trim();
-      const pharmacyName = normalizeLookup(payload.pharmacyName || "");
-      if (!responseId || (!pharmacyId && !pharmacyName)) {
+      const scope = readAccess.pharmacyScope(request, response, payload.pharmacyId, payload.pharmacyName);
+      if (!scope) return;
+      if (!responseId) {
         sendJson(response, 400, { error: "Identifiants manquants" });
         return;
       }
@@ -2811,8 +2790,7 @@ const server = http.createServer(async (request, response) => {
         sendJson(response, 404, { error: "Réponse introuvable" });
         return;
       }
-      const isOwner = (pharmacyId && target.pharmacyId === pharmacyId)
-        || (pharmacyName && normalizeLookup(target.pharmacyName) === pharmacyName);
+      const isOwner = readAccess.owns(scope, target);
       if (!isOwner) {
         sendJson(response, 403, { error: "Cette réponse n'appartient pas à cette pharmacie" });
         return;
@@ -2835,7 +2813,7 @@ const server = http.createServer(async (request, response) => {
     // repéré le 15/10/2026. Le navigateur ne va chercher la vraie photo que
     // lorsqu'elle est réellement affichée (et la garde en cache une heure).
     if (url.pathname === "/api/orders" && request.method === "GET") {
-      const orders = readOrders().map((order) => ({
+      const orders = readOrders().filter(order => !order.draft || readAccess.isAdmin(request)).map((order) => ({
         ...order,
         imageData: order.imageData ? `/api/orders/${order.id}/image` : "",
         imageData2: order.imageData2 ? `/api/orders/${order.id}/image2` : ""
@@ -2909,6 +2887,7 @@ const server = http.createServer(async (request, response) => {
     if (orderImageMatch && request.method === "GET") {
       const orderId = decodeURIComponent(orderImageMatch[1]);
       const order = readOrders().find((item) => item.id === orderId);
+      if (order && order.draft && !readAccess.isAdmin(request)) { response.writeHead(404); response.end("Not found"); return; }
       const dataUrl = order && (order.imageData || order.imageData2);
       const match = typeof dataUrl === "string" && dataUrl.match(/^data:([^;]+);base64,(.+)$/);
       if (!match) {
@@ -2919,7 +2898,9 @@ const server = http.createServer(async (request, response) => {
       const buffer = Buffer.from(match[2], "base64");
       response.writeHead(200, {
         "Content-Type": match[1],
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src  none; sandbox",
         "Content-Length": buffer.length
       });
       response.end(buffer);
@@ -2933,6 +2914,7 @@ const server = http.createServer(async (request, response) => {
     if (orderImage2Match && request.method === "GET") {
       const orderId = decodeURIComponent(orderImage2Match[1]);
       const order = readOrders().find((item) => item.id === orderId);
+      if (order && order.draft && !readAccess.isAdmin(request)) { response.writeHead(404); response.end("Not found"); return; }
       const dataUrl = order && order.imageData2;
       const match = typeof dataUrl === "string" && dataUrl.match(/^data:([^;]+);base64,(.+)$/);
       if (!match) {
@@ -2943,7 +2925,9 @@ const server = http.createServer(async (request, response) => {
       const buffer = Buffer.from(match[2], "base64");
       response.writeHead(200, {
         "Content-Type": match[1],
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src  none; sandbox",
         "Content-Length": buffer.length
       });
       response.end(buffer);
@@ -2951,7 +2935,7 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/polls" && request.method === "GET") {
-      sendJson(response, 200, readPolls());
+      sendJson(response, 200, readPolls().filter(item => !item.draft || readAccess.isAdmin(request)));
       return;
     }
 
@@ -3010,12 +2994,16 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/info-forms" && request.method === "GET") {
-      sendJson(response, 200, readInfoForms());
+      sendJson(response, 200, readInfoForms().filter(item => !item.draft || readAccess.isAdmin(request)));
       return;
     }
 
     if (url.pathname === "/api/validation" && request.method === "GET") {
-      sendJson(response, 200, readValidation());
+      const validation = readValidation();
+      const user = getAuthenticatedPrincipal(request);
+      const documents = readAccess.isAdmin(request) ? validation.documents :
+        (user && user.pharmacyId ? validation.documents.filter(d => String(d.pharmacyId) === String(user.pharmacyId)) : []);
+      sendJson(response, 200, { ...validation, documents });
       return;
     }
 
@@ -4132,12 +4120,11 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/pharmacy-poll-responses" && request.method === "GET") {
-      const pharmacyId = url.searchParams.get("pharmacyId");
-      const pharmacyName = normalizeLookup(url.searchParams.get("pharmacyName"));
+      const scope = readAccess.pharmacyScope(request, response, url.searchParams.get("pharmacyId"), url.searchParams.get("pharmacyName"));
+      if (!scope) return;
       const responses = latestPollResponses(readPollResponses())
         .filter((item) => {
-          if (pharmacyId && item.pharmacyId === pharmacyId) return true;
-          return pharmacyName && normalizeLookup(item.pharmacyName) === pharmacyName;
+          return readAccess.owns(scope, item);
         })
         .map((item) => ({
           pollId: item.pollId,
@@ -4152,24 +4139,22 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/pharmacy-info-responses" && request.method === "GET") {
-      const pharmacyId = url.searchParams.get("pharmacyId");
-      const pharmacyName = normalizeLookup(url.searchParams.get("pharmacyName"));
+      const scope = readAccess.pharmacyScope(request, response, url.searchParams.get("pharmacyId"), url.searchParams.get("pharmacyName"));
+      if (!scope) return;
       const responses = latestInfoResponses(readInfoResponses())
         .filter((item) => {
-          if (pharmacyId && item.pharmacyId === pharmacyId) return true;
-          return pharmacyName && normalizeLookup(item.pharmacyName) === pharmacyName;
+          return readAccess.owns(scope, item);
         });
       sendJson(response, 200, publicValidationResponses(responses));
       return;
     }
 
     if (url.pathname === "/api/pharmacy-validation-responses" && request.method === "GET") {
-      const pharmacyId = url.searchParams.get("pharmacyId");
-      const pharmacyName = normalizeLookup(url.searchParams.get("pharmacyName"));
+      const scope = readAccess.pharmacyScope(request, response, url.searchParams.get("pharmacyId"), url.searchParams.get("pharmacyName"));
+      if (!scope) return;
       const responses = latestValidationResponses(readValidationResponses())
         .filter((item) => {
-          if (pharmacyId && item.pharmacyId === pharmacyId) return true;
-          return pharmacyName && normalizeLookup(item.pharmacyName) === pharmacyName;
+          return readAccess.owns(scope, item);
         });
       sendJson(response, 200, responses);
       return;

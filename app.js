@@ -9,7 +9,7 @@ const VALIDATION_DOCUMENTS_KEY = "soguasphar_validation_documents_preview";
 const VALIDATION_TITLE_KEY = "soguasphar_validation_title_preview";
 const VALIDATION_MESSAGE_KEY = "soguasphar_validation_message_preview";
 const VALIDATION_ARCHIVED_KEY = "soguasphar_validation_archived_preview";
-const ADMIN_CODE = "SOGUASPHAR2026";
+const ADMIN_CODE = ""; // Compatibilité des appels historiques ; autorisation par session serveur.
 const API_AVAILABLE = location.protocol === "http:" || location.protocol === "https:";
 const PHARMACY_SESSION_KEY = "soguasphar_current_pharmacy";
 // Préfixe du dossier où la page est servie (ex. "/preco-test/" en copie de test, "/" sur le vrai site),
@@ -10295,7 +10295,9 @@ form.addEventListener("reset", () => {
 // SOGUASPHAR déjà connecté via le nouveau système (e-mail + mot de passe),
 // qui n'a pas à ressaisir le code.
 async function unlockAdminPanel() {
+  if (!currentUser || currentUser.role !== "soguasphar_admin") return;
   adminUnlocked = true;
+  [campaigns, polls, infoForms] = await Promise.all([getCampaigns(), getPolls(), getInfoForms()]);
   adminPanel.hidden = true;
   document.querySelector(".admin-layout").classList.add("unlocked");
   adminContent.hidden = false;
