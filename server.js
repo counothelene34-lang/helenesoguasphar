@@ -2767,6 +2767,28 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    // Server-to-server task status only. Never expose pharmacy answers or drafts.
+    if (url.pathname === "/api/portal/task-responses" && request.method === "GET") {
+      const expected = process.env.OPCO_BRIDGE_KEY || "";
+      const supplied = String(request.headers["x-opco-key"] || "");
+      if (!expected || Buffer.byteLength(expected) !== Buffer.byteLength(supplied) ||
+          !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(supplied))) {
+        sendJson(response, 401, { error: "Non autorisé" }); return;
+      }
+      const name = String(url.searchParams.get("pharmacyName") || "").trim().toLowerCase();
+      if (!name || name.length > 200) { sendJson(response, 400, { error: "Pharmacie requise" }); return; }
+      const pharmacies = readPharmacies().filter(p => String(p.name || "").trim().toLowerCase() === name);
+      if (pharmacies.length > 1) { sendJson(response, 409, { error: "Identité pharmacie ambiguë" }); return; }
+      const pharmacyId = pharmacies[0]?.id;
+      const visible = new Set(readOrders().filter(c => !c.draft).map(c => c.id));
+      const items = latestResponses(readResponses()).filter(item => !item.hiddenFromArchive && visible.has(item.campaignId) &&
+        (item.pharmacyId ? !!pharmacyId && String(item.pharmacyId) === String(pharmacyId) :
+          String(item.pharmacyName || "").trim().toLowerCase() === name));
+      response.setHeader("Cache-Control", "private, no-store");
+      sendJson(response, 200, items.map(item => ({ campaignId: item.campaignId })));
+      return;
+    }
+
     if (url.pathname === "/api/pharmacy-responses" && request.method === "GET") {
       const scope = readAccess.pharmacyScope(request, response, url.searchParams.get("pharmacyId"), url.searchParams.get("pharmacyName"));
       if (!scope) return;
