@@ -5153,7 +5153,8 @@ function pollCard(poll, target) {
   const optionCount = questionList.reduce((sum, item) => sum + item.options.length, 0);
   const responseCount = isAdmin ? (pollResponseCounts[poll.id] || 0) : optionCount;
   const localAnswers = !isAdmin ? getPollLocalAnswers(poll) : null;
-  const showQuestionLabels = questionList.length > 1;
+  const showQuestionLabels = questionList.length > 1
+    || questionList.some((question) => String(question.label || "").trim() !== String(poll.question || "").trim());
 
   // Mode "modification" : la pharmacie a déjà répondu et a cliqué sur
   // « Modifier ma réponse » — on réaffiche le formulaire pré-rempli.
