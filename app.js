@@ -2764,6 +2764,37 @@ backToAttestationMenuBtn?.addEventListener("click", showCampaignPicker);
 
 // --- Admin : suivi de l'attestation d'engagement ---------------------------
 
+const attestationExportZipBtn = document.querySelector("#attestationExportZipBtn");
+attestationExportZipBtn?.addEventListener("click", async () => {
+  attestationExportZipBtn.disabled = true;
+  attestationAdminMessage.textContent = "Préparation des attestations signées…";
+  try {
+    const response = await fetch(`${BASE_PREFIX}api/attestations/export.zip`, {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "X-Admin-Code": ADMIN_CODE }
+    });
+    if (!response.ok) {
+      const payload = await response.json();
+      throw new Error(payload.error || "Impossible de télécharger les attestations.");
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `attestations-engagement-${adminAttestationCampaign?.year || 2027}.zip`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    attestationAdminMessage.textContent = "Téléchargement ZIP des attestations signées lancé.";
+  } catch (error) {
+    attestationAdminMessage.textContent = `Erreur : ${error.message}`;
+  } finally {
+    attestationExportZipBtn.disabled = false;
+  }
+});
+
 async function refreshAdminAttestation() {
   try {
     const [campaign, responses] = await Promise.all([

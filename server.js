@@ -4509,6 +4509,24 @@ const server = http.createServer(async (request, response) => {
 
     // --- Attestation d'engagement (module séparé de "Validation") ---------
 
+    if (url.pathname === "/api/attestations/export.zip" && request.method === "GET") {
+      if (!requireAdminCode(request, response)) return;
+      try {
+        const year = Number(readAttestation().year) || 2027;
+        const archive = require("./attestation-zip.cjs").buildAttestationZip(ATTESTATION_PDF_DIR, readAttestationResponses(), year);
+        response.writeHead(200, {
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="attestations-engagement-${year}.zip"`,
+          "Content-Length": archive.length,
+          "Cache-Control": "private, no-store"
+        });
+        response.end(archive);
+      } catch (error) {
+        sendJson(response, error.status || 500, { error: error.message || "Impossible de générer le ZIP." });
+      }
+      return;
+    }
+
     if (url.pathname === "/api/attestations" && request.method === "GET") {
       if (!requireAdminCode(request, response)) return;
       sendJson(response, 200, readAttestation());
