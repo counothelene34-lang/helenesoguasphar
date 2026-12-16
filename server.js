@@ -1,5 +1,6 @@
 const http = require("http");
 const fs = require("fs");
+const {sendPublicAsset}=require("./public-response.cjs");
 const path = require("path");
 const crypto = require("crypto");
 
@@ -2569,8 +2570,7 @@ function serveStatic(request, response, pathname) {
       headers.Pragma = "no-cache";
       headers.Expires = "0";
     }
-    response.writeHead(200, headers);
-    response.end(data);
+    sendPublicAsset(request, response, headers, data);
   });
 }
 
