@@ -269,7 +269,22 @@ function writeOrders(orders) {
 
 function readPolls() {
   ensureDataFile();
-  return JSON.parse(fs.readFileSync(POLLS_FILE, "utf8") || "[]");
+  return JSON.parse(fs.readFileSync(POLLS_FILE, "utf8") || "[]").map((poll) =>
+    poll.id === "licences-bluefiles-comptes" ? { ...poll, questions: bluefilesQuestions() } : poll
+  );
+}
+
+function bluefilesQuestions() {
+  return [1, 2, 3].flatMap((number) =>
+    [["nom", "Nom"], ["prenom", "Prénom"], ["email", "Adresse e-mail"]].map(([field, label]) => ({
+      id: `bluefiles-${number}-${field}`,
+      label: `Licence ${number} — ${label}`,
+      type: "texte_libre",
+      options: [],
+      required: true,
+      inputType: field === "email" ? "email" : "text"
+    }))
+  );
 }
 
 function writePolls(polls) {
@@ -4361,6 +4376,14 @@ const server = http.createServer(async (request, response) => {
       // acceptée quand même.
       if (poll && poll.closed) {
         sendJson(response, 403, { error: "Ce sondage est clôturé : il n'est plus possible d'y répondre." });
+        return;
+      }
+      if (poll?.id === "licences-bluefiles-comptes" && !bluefilesQuestions().every((question) => {
+        const value = payload.answers?.[question.id];
+        return typeof value === "string" && value.trim()
+          && (question.inputType !== "email" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()));
+      })) {
+        sendJson(response, 400, { error: "Renseignez le nom, le prénom et une adresse e-mail valide pour chacune des trois licences BLUEFILES." });
         return;
       }
       const cleanedAnswers = stripMealAnswerIfAbsent(poll, normalizePollAnswersMap(payload.answers));

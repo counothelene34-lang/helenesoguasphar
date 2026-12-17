@@ -4983,6 +4983,7 @@ function pollQuestionList(poll) {
       type: ["choix_unique", "choix_multiple", "texte_libre"].includes(item.type) ? item.type : "choix_unique",
       options: Array.isArray(item.options) ? item.options : [],
       required: Boolean(item.required),
+      inputType: item.inputType,
       showIf: (item.showIf && item.showIf.questionId && Array.isArray(item.showIf.values)) ? item.showIf : null,
       hideIf: (item.hideIf && item.hideIf.questionId && Array.isArray(item.hideIf.values)) ? item.hideIf : null
     }));
@@ -5146,7 +5147,10 @@ function buildPollQuestionsFormMarkup(questionList, showQuestionLabels, prefill 
   return questionList.map((question) => {
     const prefillValue = prefill ? prefill[question.id] : undefined;
     let controlsMarkup;
-    if (question.type === "texte_libre") {
+    if (question.inputType === "email" || question.inputType === "text") {
+      const prefillText = typeof prefillValue === "string" ? prefillValue : "";
+      controlsMarkup = `<input class="inline-poll-textanswer" type="${question.inputType}" data-question-id="${escapeHtml(question.id)}" aria-label="${escapeHtml(question.label)}" value="${escapeHtml(prefillText)}" required>`;
+    } else if (question.type === "texte_libre") {
       const prefillText = typeof prefillValue === "string" ? prefillValue : "";
       controlsMarkup = `
         <textarea class="inline-poll-textanswer" data-question-id="${escapeHtml(question.id)}" rows="3" placeholder="Votre r\u00e9ponse"${question.required ? " required" : ""}>${escapeHtml(prefillText)}</textarea>
@@ -5189,6 +5193,9 @@ function pollCard(poll, target) {
 
   // Mode "modification" : la pharmacie a déjà répondu et a cliqué sur
   // « Modifier ma réponse » — on réaffiche le formulaire pré-rempli.
+  const previousBluefilesAnswer = poll.id === "licences-bluefiles-comptes"
+    ? localAnswers?.["licences-souhaitees-nom-prenom-et-adresse-e-mail"]
+    : null;
   const isEditing = !isAdmin && pollsBeingEdited.has(poll.id);
   const prefill = isEditing ? localAnswers : null;
   const optionsPreview = buildPollAnswersPreviewMarkup(questionList, showQuestionLabels, localAnswers);
@@ -5223,13 +5230,14 @@ function pollCard(poll, target) {
         ${pollClosingInfoMarkup}
         ${introMarkup}
         ${attachmentMarkup}
+        ${previousBluefilesAnswer ? `<p class="whatsapp-poll-answered">Ancienne réponse : ${escapeHtml(previousBluefilesAnswer)}. Merci de compléter les trois licences.</p>` : ""}
         ${localAnswers && !isEditing ? `
           <div class="whatsapp-poll-options">
             ${optionsPreview}
           </div>
           <div class="whatsapp-poll-answered">Réponse enregistrée : ${escapeHtml(pollAnswersToText(poll, localAnswers))}</div>
           <div class="inline-poll-actions">
-            <button class="ghost-btn" type="button" data-edit-poll="${escapeHtml(poll.id)}">Modifier ma réponse</button>
+            <button class="ghost-btn" type="button" data-edit-poll="${escapeHtml(poll.id)}">${previousBluefilesAnswer ? "Compléter les 3 licences" : "Modifier ma réponse"}</button>
           </div>
         ` : `
           <form class="inline-poll-form" data-inline-poll-form="${escapeHtml(poll.id)}">
