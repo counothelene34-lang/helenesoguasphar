@@ -1168,11 +1168,10 @@ function normalizeLookup(value) {
     .toLowerCase();
 }
 
-function responseMatchesCampaign(response, campaignId) {
+function responseMatchesCampaign(response, campaignId, campaign) {
   if (!campaignId) return true;
   if (response.campaignId === campaignId) return true;
   if (!response.campaignId && campaignId === "herboristerie") return true;
-  const campaign = readOrders().find((order) => order.id === campaignId);
   return campaign && normalizeLookup(response.campaignTitle) === normalizeLookup(campaign.title);
 }
 
@@ -1904,7 +1903,7 @@ function buildQuantitySummaryWorkbookHtml(campaign, campaignResponses) {
 // la sauvegarde d'une campagne qui vient de passer à closed:true (voir PUT /api/orders).
 async function notifyCampaignClosed(campaign) {
   const campaignResponses = latestResponses(readResponses())
-    .filter((item) => responseMatchesCampaign(item, campaign.id));
+    .filter((item) => responseMatchesCampaign(item, campaign.id, campaign));
   const datePart = new Date().toISOString().slice(0, 10);
   const summaryHtml = buildQuantitySummaryWorkbookHtml(campaign, campaignResponses);
   const dispatchHtml = buildDispatchWorkbookHtml(campaignResponses);
@@ -4498,8 +4497,9 @@ const server = http.createServer(async (request, response) => {
       }
       const campaignId = url.searchParams.get("campaign");
       const periodId = url.searchParams.get("period");
+      const campaign = campaignId ? readOrders().find((order) => order.id === campaignId) : null;
       const responses = latestResponses(readResponses())
-        .filter((item) => responseMatchesCampaign(item, campaignId))
+        .filter((item) => responseMatchesCampaign(item, campaignId, campaign))
         .filter((item) => responseMatchesPeriod(item, periodId));
       sendExcel(response, responses);
       return;
