@@ -4126,3 +4126,37 @@ body.admin-preview-mode #attestationForm button[type="submit"] {
 .relaunch-option label { display: block; margin-top: 10px; font-weight: 600; }
 .relaunch-option input[type="date"] { width: 100%; box-sizing: border-box; }
 .relaunch-option button { margin-top: 12px; width: 100%; }
+
+/* Le formulaire BLUEFILES tient dans la colonne latérale du formulaire. */
+.inline-poll-form[data-inline-poll-form="licences-bluefiles-comptes"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 8px;
+}
+
+.inline-poll-form[data-inline-poll-form="licences-bluefiles-comptes"] > .inline-poll-question {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.inline-poll-form[data-inline-poll-form="licences-bluefiles-comptes"] >
+  :is([data-question-id$="-email"], .inline-poll-actions, .inline-poll-message) {
+  grid-column: 1 / -1;
+}
+
+.inline-poll-form[data-inline-poll-form="licences-bluefiles-comptes"] .inline-poll-question-label {
+  margin-bottom: 4px;
+  font-size: .75rem;
+  line-height: 1.2;
+}
+
+.inline-poll-form[data-inline-poll-form="licences-bluefiles-comptes"] input.inline-poll-textanswer {
+  box-sizing: border-box;
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  font-size: 16px;
+}
