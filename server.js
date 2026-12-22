@@ -2407,7 +2407,9 @@ async function checkReminders() {
       const closingDate = closingDateForPoll(poll);
       const left = daysUntil(closingDate);
       if (left === null || left < 0) continue;
-      const kind = left === 1 ? "veille" : null; // uniquement J-1, voir décision du 13/10/2026 ci-dessus
+      const scheduledBluefilesReminder = poll.id === "licences-bluefiles-comptes"
+        && daysUntil("2026-12-29") === 0;
+      const kind = scheduledBluefilesReminder ? "bluefiles-2026-12-29" : left === 1 ? "veille" : null; // uniquement J-1, voir décision du 13/10/2026 ci-dessus
       if (!kind) continue;
 
       poll.remindersSent = poll.remindersSent || {};
